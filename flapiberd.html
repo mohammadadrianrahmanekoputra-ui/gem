@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Modern</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #4ec0ca; /* Modern sky blue */
+            --accent-green: #5ee270;
+            --accent-orange: #ffab40;
+            --text-dark: #2c3e50;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%); /* Soft outer background gradient */
+            font-family: 'Poppins', sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+            border-radius: 20px; /* Rounded corners for the whole game view */
+            overflow: hidden; /* Clip canvas corners */
+        }
+
+        canvas {
+            display: block;
+            /* Fallback if canvas doesn't load gradients right away */
+            background-color: var(--primary-color); 
+        }
+
+        /* UI Layer */
+        #uiLayer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Modern Glassmorphism Screens */
+        .screen {
+            background: rgba(255, 255, 255, 0.75); /* Translucent white */
+            backdrop-filter: blur(12px); /* The "Glass" blur effect */
+            -webkit-backdrop-filter: blur(12px); /* Safari support */
+            padding: 40px 50px;
+            border-radius: 30px;
+            text-align: center;
+            pointer-events: auto;
+            border: 1px solid rgba(255, 255, 255, 0.5); /* Subtle white border */
+            box-shadow: 0 15px 35px rgba(0,0,0,0.15); /* Soft shadow */
+            display: none;
+            animation: popIn 0.3s ease-out;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        #startScreen { display: block; }
+
+        /* In-game Score */
+        #scoreDisplay {
+            position: absolute;
+            top: 30px;
+            font-size: 60px;
+            font-weight: 900;
+            color: white;
+            /* Soft shadow instead of harsh outline */
+            text-shadow: 0px 4px 10px rgba(0,0,0,0.3); 
+            z-index: 10;
+            display: none;
+        }
+
+        h1 {
+            color: var(--text-dark);
+            margin: 0 0 15px 0;
+            font-size: 42px;
+            font-weight: 900;
+            line-height: 1.1;
+        }
+
+        .score-text {
+            color: var(--text-dark);
+            font-size: 22px;
+            margin: 10px 0;
+            font-weight: 700;
+        }
+
+        #bestScoreDisplay { color: var(--accent-orange); }
+
+        /* Modern Buttons */
+        button {
+            margin-top: 25px;
+            padding: 16px 45px;
+            font-size: 22px;
+            border: none;
+            border-radius: 50px; /* Pill shape */
+            cursor: pointer;
+            color: white;
+            font-weight: 900;
+            text-transform: uppercase;
+            font-family: 'Poppins', sans-serif;
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn-play {
+            background: linear-gradient(to bottom, #5ee270, #3dbd50);
+            box-shadow: 0 6px 20px rgba(94, 226, 112, 0.4);
+        }
+        
+        .btn-restart {
+            background: linear-gradient(to bottom, #ffab40, #e67e22);
+            box-shadow: 0 6px 20px rgba(255, 171, 64, 0.4);
+        }
+
+        button:hover {
+            transform: translateY(-3px) scale(1.02);
+            filter: brightness(1.1);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="320" height="480"></canvas>
+        
+        <div id="uiLayer">
+            <div id="scoreDisplay">0</div>
+            
+            <div id="startScreen" class="screen">
+                <h1>FLAPPY<br>MODERN</h1>
+                <p class="score-text">Ready to glide?</p>
+                <button id="startBtn" class="btn-play">PLAY</button>
+            </div>
+
+            <div id="gameOverScreen" class="screen">
+                <h1>OOPS!</h1>
+                <p class="score-text">Score: <span id="finalScore">0</span></p>
+                <p class="score-text">Best: <span id="bestScoreDisplay">0</span></p>
+                <button id="restartBtn" class="btn-restart">Retry</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Game Configuration & Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // UI Elements
+        const scoreEl = document.getElementById('scoreDisplay');
+        const finalScoreEl = document.getElementById('finalScore');
+        const bestScoreEl = document.getElementById('bestScoreDisplay');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startBtn = document.getElementById('startBtn');
+        const restartBtn = document.getElementById('restartBtn');
+
+        // Game State Variables
+        let frames = 0;
+        let score = 0;
+        let highScore = localStorage.getItem('flappyModernHighScore') || 0; // Changed key name
+        let gameState = 'START'; 
+
+        // --- Game Objects ---
+
+        const bird = {
+            x: 50,
+            y: 150,
+            radius: 14, // Slightly larger
+            velocity: 0,
+            gravity: 0.25,
+            jumpStrength: 4.5,
+            
+            draw: function() {
+                // 3D Sphere Effect using Radial Gradient
+                let grad = ctx.createRadialGradient(this.x - 4, this.y - 4, 2, this.x, this.y, this.radius);
+                grad.addColorStop(0, "#ffd32a"); // Highlight
+                grad.addColorStop(1, "#f39c12"); // Main body darker orange/yellow
+
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Modern Eye style (larger white area)
+                ctx.fillStyle = "white";
+                ctx.beginPath(); 
+                ctx.arc(this.x + 6, this.y - 4, 5, 0, Math.PI * 2); 
+                ctx.fill();
+                ctx.fillStyle = "#2c3e50"; // Dark pupil
+                ctx.beginPath(); 
+                ctx.arc(this.x + 9, this.y - 4, 2, 0, Math.PI * 2); 
+                ctx.fill();
+                
+                // Rounded Beak
+                ctx.fillStyle = "#e67e22";
+                ctx.beginPath();
+                // Using rounded rect for beak instead of sharp triangle
+                ctx.roundRect(this.x + 10, this.y + 1, 12, 8, 4);
+                ctx.fill();
+            },
+            
+            update: function() {
+                this.velocity += this.gravity;
+                this.y += this.velocity;
+
+                if (this.y - this.radius <= 0) {
+                    this.y = this.radius;
+                    this.velocity = 0;
+                }
+
+                if(this.y + this.radius >= canvas.height) {
+                    this.y = canvas.height - this.radius;
+                    toGameOver();
+                }
+            },
+            
+            flap: function() {
+                this.velocity = -this.jumpStrength;
+            },
+
+            reset: function() {
+                this.y = 150;
+                this.velocity = 0;
+            }
+        };
+
+        const pipes = {
+            items: [],
+            w: 54,
+            gap: 120,
+            dx: 2,
+            capHeight: 20, // Height of the pipe rim
+            
+            draw: function() {
+                for(let i = 0; i < this.items.length; i++) {
+                    let p = this.items[i];
+                    
+                    // Modern Pipe Gradient (Simulates roundness)
+                    // Light comes from the left-center
+                    let pipeGrad = ctx.createLinearGradient(p.x, 0, p.x + this.w, 0);
+                    pipeGrad.addColorStop(0, "#4ad360"); // Darker edge
+                    pipeGrad.addColorStop(0.4, "#88f29a"); // Highlight center
+                    pipeGrad.addColorStop(1, "#4ad360"); // Darker edge
+
+                    let capGrad = ctx.createLinearGradient(p.x, 0, p.x + this.w, 0);
+                    capGrad.addColorStop(0, "#3dbd50"); // Slightly darker for cap
+                    capGrad.addColorStop(0.4, "#70e082"); 
+                    capGrad.addColorStop(1, "#3dbd50");
+
+                    ctx.fillStyle = pipeGrad;
+                    
+                    // === Top Pipe ===
+                    let topPipeBottomY = p.y; 
+                    // Main body
+                    ctx.fillRect(p.x + 2, 0, this.w - 4, topPipeBottomY - this.capHeight);
+                    // Cap
+                    ctx.fillStyle = capGrad;
+                    ctx.roundRect(p.x, topPipeBottomY - this.capHeight, this.w, this.capHeight, 5);
+                    ctx.fill();
+
+
+                    // === Bottom Pipe ===
+                    ctx.fillStyle = pipeGrad;
+                    let bottomPipeTopY = p.y + this.gap;
+                    let bottomPipeHeight = canvas.height - bottomPipeTopY;
+                    // Main body
+                    ctx.fillRect(p.x + 2, bottomPipeTopY + this.capHeight, this.w - 4, bottomPipeHeight - this.capHeight);
+                     // Cap
+                    ctx.fillStyle = capGrad;
+                    ctx.roundRect(p.x, bottomPipeTopY, this.w, this.capHeight, 5);
+                    ctx.fill();
+                }
+            },
+            
+            update: function() {
+                if(frames % 100 === 0) {
+                    const minPipe = 60;
+                    const maxPipe = canvas.height - this.gap - 60;
+                    const randomY = Math.floor(Math.random() * (maxPipe - minPipe + 1) + minPipe);
+                    
+                    this.items.push({
+                        x: canvas.width,
+                        y: randomY
+                    });
+                }
+
+                for(let i = 0; i < this.items.length; i++) {
+                    let p = this.items[i];
+                    p.x -= this.dx;
+                    
+                    // Collision Detection (slightly adjusted for visual changes)
+                    // Using a slightly tighter hitbox than the visual drawing
+                    let hitboxMargin = 4;
+                    if(bird.x + bird.radius - hitboxMargin > p.x && bird.x - bird.radius + hitboxMargin < p.x + this.w) {
+                        if(bird.y - bird.radius + hitboxMargin < p.y || bird.y + bird.radius - hitboxMargin > p.y + this.gap) {
+                            toGameOver();
+                        }
+                    }
+
+                    if(p.x + this.w < 0) {
+                        this.items.shift();
+                        score++;
+                        scoreEl.innerText = score;
+                        i--;
+                    }
+                }
+            },
+
+            reset: function() {
+                this.items = [];
+            }
+        };
+
+        // --- Game Control Loop ---
+
+        function loop() {
+            if (gameState !== 'PLAYING') return;
+            update();
+            draw();
+            frames++;
+            requestAnimationFrame(loop);
+        }
+
+        function update() {
+            bird.update();
+            pipes.update();
+        }
+
+        function draw() {
+            // Modern Sky Gradient Background
+            let bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            bgGrad.addColorStop(0, "#4ec0ca"); // Top sky color
+            bgGrad.addColorStop(1, "#c7ecee"); // Bottom horizon color
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw decorative clouds (simple blurry circles)
+            ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+            ctx.beginPath(); ctx.arc(50, 80, 30, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(220, 150, 40, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(280, 50, 25, 0, Math.PI*2); ctx.fill();
+
+            pipes.draw();
+            bird.draw();
+        }
+
+        function startGame() {
+            gameState = 'PLAYING';
+            startScreen.style.display = 'none';
+            scoreEl.style.display = 'block';
+            loop();
+        }
+
+        function toGameOver() {
+            if(gameState === 'GAMEOVER') return;
+            gameState = 'GAMEOVER';
+            
+            if(score > highScore) {
+                highScore = score;
+                localStorage.setItem('flappyModernHighScore', highScore);
+            }
+
+            finalScoreEl.innerText = score;
+            bestScoreEl.innerText = highScore;
+            scoreEl.style.display = 'none';
+            gameOverScreen.style.display = "block";
+        }
+
+        function resetGame() {
+            bird.reset();
+            pipes.reset();
+            score = 0;
+            frames = 0;
+            scoreEl.innerText = score;
+            
+            gameOverScreen.style.display = "none";
+            scoreEl.style.display = "block";
+            
+            gameState = 'PLAYING';
+            loop();
+        }
+
+        // --- Input Listeners ---
+
+        function inputHandler(e) {
+            if (e.type === "keydown" && e.code === "Space") {
+                e.preventDefault();
+            }
+
+            if (gameState !== 'PLAYING') return;
+
+            if (e.type === "keydown" && e.code === "Space") {
+                if (e.repeat) return;
+                bird.flap();
+            }
+
+            if (e.type === "mousedown") {
+                bird.flap();
+            }
+        }
+
+        window.addEventListener("keydown", inputHandler);
+        canvas.addEventListener("mousedown", inputHandler);
+        startBtn.addEventListener("click", startGame);
+        restartBtn.addEventListener("click", resetGame);
+
+        // Initialization
+        draw(); 
+
+    </script>
+</body>
+</html>
